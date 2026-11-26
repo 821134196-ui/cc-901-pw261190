@@ -1,0 +1,11 @@
+{
+  "name": "session-window-executor",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "支持会话窗口、水位、迟到撤回/合并与双分区水位的内存流执行器，含单步调试页面",
+  "scripts": {
+    "test": "node --test engine.test.js",
+    "start": "node server.mjs"
+  }
+}

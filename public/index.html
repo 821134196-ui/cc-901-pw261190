@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>会话窗口内存流执行器 · 单步调试台</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="title">
+      <span class="logo">⏳</span>
+      <div>
+        <h1>会话窗口内存流执行器</h1>
+        <p>事件时间 · 分区水位 · 迟到撤回与合并 · Changelog 顺序核对</p>
+      </div>
+    </div>
+    <div class="config">
+      <label>会话间隔 gap
+        <input id="cfg-gap" type="number" value="4" min="1" step="1" />
+      </label>
+      <label>允许迟到 allowedLateness
+        <input id="cfg-al" type="number" value="100" min="0" step="1" />
+      </label>
+      <label>聚合
+        <select id="cfg-agg"></select>
+      </label>
+      <label>输入分区（逗号分隔）
+        <input id="cfg-partitions" value="p1" style="min-width:130px" />
+      </label>
+      <button id="btn-apply-config" class="btn">应用并重置</button>
+      <button id="btn-reset" class="btn btn-ghost">仅重置数据</button>
+    </div>
+  </header>
+
+  <main class="grid">
+    <!-- 左：输入 -->
+    <section class="panel panel-input">
+      <h2>① 单步输入</h2>
+
+      <div class="subcard">
+        <h3>数据事件</h3>
+        <div class="form-row">
+          <label>key <input id="ev-key" value="A" /></label>
+          <label>分区 <input id="ev-partition" value="p1" /></label>
+        </div>
+        <div class="form-row">
+          <label>事件时间 <input id="ev-time" type="number" value="0" step="1" /></label>
+          <label>value <input id="ev-value" type="number" value="10" step="any" /></label>
+        </div>
+        <button id="btn-send-event" class="btn btn-primary">发送事件（+1 步）</button>
+      </div>
+
+      <div class="subcard">
+        <h3>分区水位</h3>
+        <div class="form-row">
+          <label>分区 <input id="wm-partition" value="p1" /></label>
+          <label>水位值 <input id="wm-value" type="number" value="0" step="1" /></label>
+        </div>
+        <button id="btn-send-wm" class="btn">推进水位（+1 步）</button>
+      </div>
+
+      <div class="subcard">
+        <h3>脚本化场景</h3>
+        <label class="full">选择预置场景
+          <select id="scenario-select"></select>
+        </label>
+        <p id="scenario-desc" class="desc"></p>
+        <div class="form-row">
+          <button id="btn-scenario-load" class="btn btn-ghost">载入脚本</button>
+          <button id="btn-step-next" class="btn btn-primary">下一步 ▶</button>
+        </div>
+        <div class="form-row">
+          <button id="btn-auto" class="btn btn-ghost">自动播放</button>
+          <span id="scenario-progress" class="desc"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 中：运行状态 -->
+    <section class="panel panel-state">
+      <h2>② 运行状态</h2>
+
+      <div class="stat-strip">
+        <div class="stat">
+          <span class="stat-label">输入步</span>
+          <span id="stat-step" class="stat-value">0</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">全局水位</span>
+          <span id="stat-wm" class="stat-value">-∞</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">changelog 条数</span>
+          <span id="stat-seq" class="stat-value">0</span>
+        </div>
+      </div>
+
+      <h3>分区水位（全局 = 最小值）</h3>
+      <div id="partition-view" class="partition-view empty">尚无分区上报水位</div>
+
+      <h3>窗口时间轴</h3>
+      <div id="timeline" class="timeline empty">暂无窗口</div>
+      <div class="legend">
+        <span><i class="dot dot-active"></i>ACTIVE 未触发</span>
+        <span><i class="dot dot-fired"></i>FIRED 已发出（可撤回）</span>
+        <span><i class="dot dot-purged"></i>PURGED 已清理</span>
+        <span><i class="dot dot-wm"></i>全局水位</span>
+      </div>
+
+      <h3>各 key 窗口明细</h3>
+      <div id="windows-view" class="windows-view empty">暂无窗口</div>
+    </section>
+
+    <!-- 右：changelog -->
+    <section class="panel panel-changelog">
+      <div class="panel-head">
+        <h2>③ Changelog（按 seq 严格排序）</h2>
+        <div class="filters">
+          <label><input type="checkbox" data-filter="EVENT" checked />事件</label>
+          <label><input type="checkbox" data-filter="WATERMARK" checked />水位</label>
+          <label><input type="checkbox" data-filter="UPSERT" checked />UPSERT</label>
+          <label><input type="checkbox" data-filter="RETRACT" checked />RETRACT</label>
+          <label><input type="checkbox" data-filter="PURGE" checked />PURGE</label>
+          <label><input type="checkbox" data-filter="DROPPED" checked />DROPPED</label>
+          <label><input type="checkbox" data-filter="INFO" checked />结构</label>
+        </div>
+      </div>
+      <div id="changelog-view" class="changelog-view empty">尚无输出 —— 从左侧发送第一条事件或水位</div>
+    </section>
+  </main>
+
+  <section class="panel panel-result">
+    <h2>④ 物化结果表（对外可见的最新值；PURGED 行保留最后输出，只有 RETRACT 才删除）</h2>
+    <table id="result-table">
+      <thead>
+        <tr>
+          <th>窗口 ID</th><th>key</th><th>区间 [start, end)</th><th>聚合</th><th>值</th><th>状态</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
